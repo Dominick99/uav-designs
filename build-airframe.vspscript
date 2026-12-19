@@ -1,0 +1,129 @@
+// Run from the project folder with vspscript.exe -script build-airframe.vspscript.
+void main()
+{
+    // Interpret these preliminary dimensions in meters.
+    double fuselageLength = 1.20;
+    double fuselageDiameter = 0.16;
+    double noseLength = 0.30;
+    double wingspan = 1.40;
+    double wingChord = 0.24;
+    double wingLeadingEdge = 0.48;
+    double finLeadingEdge = 0.94;
+    double finRootGap = 0.005;
+    double finSpan = 0.16;
+    double finRootChord = 0.18;
+    double finTipChord = 0.11;
+    double engineEnvelopeLength = 0.44;
+    double engineEnvelopeDiameter = 0.06;
+    double engineEnvelopeLeadingEdge = 0.81;
+    double engineEnvelopeClearance = 0.04;
+
+    string fuselage = AddGeom("FUSELAGE", "");
+    SetGeomName(fuselage, "Cylindrical Fuselage");
+    SetParmVal(fuselage, "Length", "Design", fuselageLength);
+    SetParmVal(fuselage, "Tess_W", "Shape", 49);
+    SetParmVal(fuselage, "CapUMaxOption", "EndCap", FLAT_END_CAP);
+
+    string bodySections = GetXSecSurf(fuselage, 0);
+    // A point at the front, followed by equal-diameter circular sections.
+    ChangeXSecShape(bodySections, 0, XS_POINT);
+    array<double> axialFractions = {noseLength / fuselageLength, 0.50, 0.75, 1.0};
+    for (uint index = 0; index < axialFractions.length(); index++)
+    {
+        ChangeXSecShape(bodySections, index + 1, XS_CIRCLE);
+        string section = GetXSec(bodySections, index + 1);
+        SetParmVal(GetXSecParm(section, "XLocPercent"), axialFractions[index]);
+        SetXSecWidthHeight(section, fuselageDiameter, fuselageDiameter);
+        SetXSecContinuity(section, 0);
+        SetXSecTanAngles(section, XSEC_BOTH_SIDES, 0, 0, 0, 0);
+    }
+
+    // A pointed nose meets the cylindrical section at a crease.
+    double coneAngle = atan(0.5 * fuselageDiameter / noseLength) * 180.0 / 3.141592653589793;
+    string nose = GetXSec(bodySections, 0);
+    string shoulder = GetXSec(bodySections, 1);
+    SetXSecContinuity(nose, 0);
+    SetXSecTanAngles(nose, XSEC_BOTH_SIDES, coneAngle, coneAngle, coneAngle, coneAngle);
+    SetParmVal(GetXSecParm(shoulder, "TopLRAngleEq"), 0.0);
+    SetXSecTanAngles(shoulder, XSEC_LEFT_SIDE, coneAngle, coneAngle, coneAngle, coneAngle);
+
+    string wing = AddGeom("WING", "");
+    SetGeomName(wing, "Rectangular Wing");
+    SetParmVal(wing, "X_Rel_Location", "XForm", wingLeadingEdge);
+    // OpenVSP mirrors the half-wing across the aircraft centerline.
+    SetDriverGroup(wing, 1, SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER);
+    SetParmVal(wing, "Span", "XSec_1", wingspan / 2.0);
+    SetParmVal(wing, "Root_Chord", "XSec_1", wingChord);
+    SetParmVal(wing, "Tip_Chord", "XSec_1", wingChord);
+    SetParmVal(wing, "Sweep", "XSec_1", 0.0);
+    SetParmVal(wing, "Dihedral", "XSec_1", 0.0);
+    SetParmVal(wing, "Twist", "XSec_1", 0.0);
+
+    // A rectangular outline with the same symmetric NACA 0012 section at both ends.
+    string wingSections = GetXSecSurf(wing, 0);
+    ChangeXSecShape(wingSections, 0, XS_FOUR_SERIES);
+    ChangeXSecShape(wingSections, 1, XS_FOUR_SERIES);
+    Update();
+    SetParmVal(wing, "Camber", "XSecCurve_0", 0.0);
+    SetParmVal(wing, "Camber", "XSecCurve_1", 0.0);
+    SetParmVal(wing, "ThickChord", "XSecCurve_0", 0.12);
+    SetParmVal(wing, "ThickChord", "XSecCurve_1", 0.12);
+
+    // Each fin is an independent, one-sided wing positioned around the fuselage.
+    array<double> finAngles = {45.0, 135.0, -135.0, -45.0};
+    array<string> finNames = {"Upper Right", "Upper Left", "Lower Left", "Lower Right"};
+    double finRootRadius = 0.5 * fuselageDiameter + finRootGap;
+    for (uint index = 0; index < finAngles.length(); index++)
+    {
+        string fin = AddGeom("WING", "");
+        SetGeomName(fin, "Fin - " + finNames[index]);
+        SetParmVal(fin, "Sym_Planar_Flag", "Sym", 0);
+        double angle = finAngles[index] * 3.141592653589793 / 180.0;
+        SetParmVal(fin, "X_Rel_Rotation", "XForm", finAngles[index]);
+        SetParmVal(fin, "X_Rel_Location", "XForm", finLeadingEdge);
+        SetParmVal(fin, "Y_Rel_Location", "XForm", finRootRadius * cos(angle));
+        SetParmVal(fin, "Z_Rel_Location", "XForm", finRootRadius * sin(angle));
+        SetDriverGroup(fin, 1, SPAN_WSECT_DRIVER, ROOTC_WSECT_DRIVER, TIPC_WSECT_DRIVER);
+        SetParmVal(fin, "Span", "XSec_1", finSpan);
+        SetParmVal(fin, "Root_Chord", "XSec_1", finRootChord);
+        SetParmVal(fin, "Tip_Chord", "XSec_1", finTipChord);
+        SetParmVal(fin, "Sweep", "XSec_1", 12.0);
+        SetParmVal(fin, "Dihedral", "XSec_1", 0.0);
+        SetParmVal(fin, "Twist", "XSec_1", 0.0);
+
+        string finSections = GetXSecSurf(fin, 0);
+        ChangeXSecShape(finSections, 0, XS_FOUR_SERIES);
+        ChangeXSecShape(finSections, 1, XS_FOUR_SERIES);
+        Update();
+        SetParmVal(fin, "Camber", "XSecCurve_0", 0.0);
+        SetParmVal(fin, "Camber", "XSecCurve_1", 0.0);
+    }
+
+    // A solid envelope reserves space for an engine whose dimensions are still unknown.
+    string engineEnvelope = AddGeom("FUSELAGE", "");
+    SetGeomName(engineEnvelope, "Pulsejet Envelope");
+    SetParmVal(engineEnvelope, "Length", "Design", engineEnvelopeLength);
+    SetParmVal(engineEnvelope, "X_Rel_Location", "XForm", engineEnvelopeLeadingEdge);
+    SetParmVal(engineEnvelope, "Z_Rel_Location", "XForm",
+        0.5 * fuselageDiameter + engineEnvelopeClearance + 0.5 * engineEnvelopeDiameter);
+    SetParmVal(engineEnvelope, "CapUMinOption", "EndCap", FLAT_END_CAP);
+    SetParmVal(engineEnvelope, "CapUMaxOption", "EndCap", FLAT_END_CAP);
+
+    string engineSections = GetXSecSurf(engineEnvelope, 0);
+    for (int index = 0; index < GetNumXSec(engineSections); index++)
+    {
+        ChangeXSecShape(engineSections, index, XS_CIRCLE);
+        string section = GetXSec(engineSections, index);
+        SetXSecWidthHeight(section, engineEnvelopeDiameter, engineEnvelopeDiameter);
+        SetXSecContinuity(section, 0);
+        SetXSecTanAngles(section, XSEC_BOTH_SIDES, 0, 0, 0, 0);
+    }
+    Update();
+    WriteVSPFile("airframe-concept.vsp3", SET_ALL);
+
+    while (GetNumTotalErrors() > 0)
+    {
+        ErrorObj error = PopLastError();
+        Print(error.GetErrorString());
+    }
+}
